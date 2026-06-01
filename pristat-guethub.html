@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Suivi de Tâches complet avec Historique</title>
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#2e7d32">
+
+    <style>
+        :root {
+            --primary-color: #2e7d32;
+            --background-color: #f5f5f5;
+            --card-color: #ffffff;
+            --text-color: #333333;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            /* Empêche le rebond du défilement sur iPhone */
+            overscroll-behavior: none; 
+        }
+
+        h1, h2 {
+            color: var(--primary-color);
+            text-align: center;
+        }
+
+        h1 { font-size: 24px; margin-bottom: 20px; }
+        h2 { font-size: 20px; margin-top: 30px; margin-bottom: 15px; }
+
+        .container {
+            width: 100%;
+            max-width: 450px;
+        }
+
+        .prayer-card {
+            background: var(--card-color);
+            border-radius: 12px;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .prayer-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .prayer-name {
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        .count-badge {
+            background-color: #ffebee;
+            color: #c62828;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 14px;
+            margin-top: 4px;
+            display: inline-block;
+            width: fit-content;
+        }
+
+        .count-badge.zero {
+            background-color: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            border: none;
+            padding: 12px 15px; /* Légèrement agrandi pour le tactile des doigts */
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.1s;
+            -webkit-tap-highlight-color: transparent; /* Enlève le flash bleu au clic sur mobile */
+        }
+
+        button:active { transform: scale(0.95); }
+        .btn-add { background-color: #e53935; color: white; }
+        .btn-sub { background-color: #4caf50; color: white; }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+
+        /* Style de la section Statistiques */
+        .stats-panel {
+            background: var(--card-color);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            margin-bottom: 30px;
+        }
+
+        .stats-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+        }
+
+        .stats-table th, .stats-table td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        .stats-table th {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .btn-excel {
+            background-color: #1f7244;
+            color: white;
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            margin-bottom: 15px;
+        }
+
+        .btn-danger {
+            background-color: #b71c1c;
+            color: white;
+            width: 100%;
+            padding: 10px;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+        
+        .btn-danger:hover {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Mon Suivi de Tâches</h1>
+        
+        <div id="app"></div>
+
+        <h2>📊 Statistiques & Historique</h2>
+        <div class="stats-panel">
+            <table class="stats-table">
+                <thead>
+                    <tr>
+                        <th>Tâche</th>
+                        <th>Total des retards cumulés</th>
+                    </tr>
+                </thead>
+                <tbody id="stats-body">
+                    </tbody>
+            </table>
+            <button class="btn-excel" onclick="exporterExcel()">📥 Télécharger l'historique complet (Excel/CSV)</button>
+            <button class="btn-danger" onclick="reinitialiserTout()">⚠️ Remettre TOUT à Zéro (Effacer la mémoire)</button>
+        </div>
+    </div>
+
+    <script>
+        const tasks = ['ftour', 'ghada', 'loumja', 'gouter', 'diner'];
+
+        let currentCounters = JSON.parse(localStorage.getItem('tachesManquees')) || {
+            ftour: 0, ghada: 0, loumja: 0, gouter: 0, diner: 0
+        };
+
+        let historyLog = JSON.parse(localStorage.getItem('historiqueTachesGlobal')) || [];
+
+        let lifetimeStats = JSON.parse(localStorage.getItem('statsCumulees')) || {
+            ftour: 0, ghada: 0, loumja: 0, gouter: 0, diner: 0
+        };
+
+        const appContainer = document.getElementById('app');
+        const statsBody = document.getElementById('stats-body');
+
+        function render() {
+            appContainer.innerHTML = '';
+            tasks.forEach(task => {
+                const count = currentCounters[task];
+                const badgeClass = count > 0 ? 'count-badge' : 'count-badge zero';
+                const badgeText = count > 0 ? `${count} à rattraper` : 'À jour';
+
+                const card = document.createElement('div');
+                card.className = 'prayer-card';
+                card.innerHTML = `
+                    <div class="prayer-info">
+                        <span class="prayer-name" style="text-transform: capitalize;">${task}</span>
+                        <span class="${badgeClass}">${badgeText}</span>
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn-sub" onclick="modifier('${task}', -1)" ${count === 0 ? 'disabled' : ''}>Fait (-1)</button>
+                        <button class="btn-add" onclick="modifier('${task}', 1)">Manquée (+1)</button>
+                    </div>
+                `;
+                appContainer.appendChild(card);
+            });
+
+            statsBody.innerHTML = '';
+            tasks.forEach(task => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td style="text-transform: capitalize; font-weight: bold;">${task}</td>
+                    <td><span style="color: #e53935; font-weight: bold;">${lifetimeStats[task]} fois</span> oubliée/ratée</td>
+                `;
+                statsBody.appendChild(row);
+            });
+        }
+
+        window.modifier = function(task, valeur) {
+            if (valeur === -1 && currentCounters[task] === 0) return;
+
+            currentCounters[task] += valeur;
+
+            const maintenant = new Date();
+            const dateTexte = maintenant.toLocaleDateString('fr-FR');
+            const heureTexte = maintenant.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+            
+            const typeAction = valeur === 1 ? 'Manquée' : 'Faite';
+
+            historyLog.push({ 
+                task: task, 
+                action: typeAction, 
+                date: dateTexte, 
+                heure: heureTexte 
+            });
+
+            if (valeur === 1) {
+                lifetimeStats[task] += 1;
+            }
+
+            sauvegarder();
+            render();
+        }
+
+        function sauvegarder() {
+            localStorage.setItem('tachesManquees', JSON.stringify(currentCounters));
+            localStorage.setItem('historiqueTachesGlobal', JSON.stringify(historyLog));
+            localStorage.setItem('statsCumulees', JSON.stringify(lifetimeStats));
+        }
+
+        window.reinitialiserTout = function() {
+            const confirmation = confirm("Êtes-vous sûr de vouloir tout effacer ? Les compteurs, les statistiques globales et tout l'historique Excel seront définitivement supprimés.");
+            
+            if (confirmation) {
+                currentCounters = { ftour: 0, ghada: 0, loumja: 0, gouter: 0, diner: 0 };
+                historyLog = [];
+                lifetimeStats = { ftour: 0, ghada: 0, loumja: 0, gouter: 0, diner: 0 };
+                sauvegarder();
+                render();
+                alert("L'application a été remise à zéro avec succès !");
+            }
+        }
+
+        window.exporterExcel = function() {
+            if (historyLog.length === 0) {
+                alert("Aucun historique disponible pour le moment.");
+                return;
+            }
+
+            let csvContent = "\uFEFFDate;Heure;Tâche;Action\n";
+
+            historyLog.forEach(item => {
+                const nomPropre = item.task.charAt(0).toUpperCase() + item.task.slice(1);
+                csvContent += `${item.date};${item.heure};${nomPropre};${item.action}\n`;
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            
+            link.setAttribute("href", url);
+            link.setAttribute("download", "historique_complet_taches.csv");
+            link.style.visibility = 'hidden';
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        render();
+    </script>
+</body>
+</html>
